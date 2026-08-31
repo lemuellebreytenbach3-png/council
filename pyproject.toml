@@ -1,0 +1,33 @@
+[project]
+name = "council"
+version = "0.1.0"
+description = "COUNCIL - Autonomous multi-agent trading floor on Alpaca. 4 AI analysts debate every trade."
+readme = "README.md"
+requires-python = ">=3.10"
+license = {text = "MIT"}
+authors = [{name = "Council Team"}]
+dependencies = [
+    "alpaca-py>=0.32.0",
+    "anthropic>=0.40.0",
+    "openai>=1.50.0",
+    "pydantic>=2.5.0",
+    "typer>=0.12.0",
+    "rich>=13.7.0",
+    "python-dotenv>=1.0.0",
+    "pandas>=2.0.0",
+    "numpy>=1.24.0",
+    "streamlit>=1.35.0",
+    "plotly>=5.20.0",
+    "httpx>=0.27.0",
+    "yfinance>=0.2.30",
+]
+
+[project.scripts]
+council = "council.cli:app"
+
+[project.optional-dependencies]
+dev = ["pytest", "pytest-asyncio"]
+
+[build-system]
+requires = ["hatchling"]
+build-backend = "hatchling.build"
