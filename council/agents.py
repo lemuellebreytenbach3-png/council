@@ -20,9 +20,16 @@ def _parse_llm_json(text: str, fallback_signal="neutral") -> dict:
     try:
         # extract first JSON object
         m = re.search(r"\{.*\}", text, re.DOTALL)
-        if m: return json.loads(m.group(0))
-    except Exception: pass
-    return {"signal": fallback_signal, "confidence": 0.5, "reason": text[:200], "key_levels": {}}
+        if m: d = json.loads(m.group(0))
+        else: d = {}
+    except Exception: d = {}
+    # accept both {signal} and {action: buy/sell/hold}
+    sig = d.get("signal")
+    if not sig and "action" in d:
+        m_action = {"buy":"bullish","sell":"bearish","hold":"neutral"}
+        sig = m_action.get(str(d["action"]).lower())
+    if sig not in ("bullish","bearish","neutral"): sig = fallback_signal
+    return {"signal": sig, "confidence": float(d.get("confidence", 0.5)), "reason": d.get("reason") or d.get("thesis") or d.get("reasons") or text[:200], "key_levels": d.get("key_levels", {})}
 
 # ---- Agents ----
 
