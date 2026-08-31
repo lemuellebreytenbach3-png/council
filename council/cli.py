@@ -83,11 +83,25 @@ def demo():
     for sym in ["AAPL", "TSLA"]:
         dec = council.debate(sym, execute=True, notional=500)
         console.print(f"  [bold]{sym}[/bold] -> [bold]{dec.action.upper()}[/bold] ({dec.consensus:.0%}) - {dec.thesis[:110]}")
-        if dec.order: console.print(f"    order {dec.order['id']} {dec.order['status']} qty {dec.order['qty']}")
+        if dec.order: console.print(f"    order {dec.order['id']} {dec.order['status']} qty {dec.order['qty']} @ {dec.order.get('filled_price','?')}")
     console.print()
-    # show portfolio
-    from typer.main import get_command
-    portfolio(json_out=False)
+    # show portfolio from SAME client (so demo actually shows the filled orders)
+    client = council.client
+    acct = client.get_account(); poss = client.get_positions(); orders = client.get_orders(10)
+    console.print(Panel(f"Cash ${acct.cash:,.2f}  Equity ${acct.equity:,.2f}  Buying Power ${acct.buying_power:,.2f}  [{('MOCK' if client.is_mock() else 'PAPER')}]", title="Account (after demo trades)"))
+    if poss:
+        t = Table()
+        t.add_column("Symbol"); t.add_column("Qty"); t.add_column("Avg"); t.add_column("Now"); t.add_column("P&L"); t.add_column("P&L%")
+        for p in poss:
+            c = "green" if p.pnl >=0 else "red"
+            t.add_row(p.symbol, str(p.qty), f"{p.avg_price:.2f}", f"{p.current_price:.2f}", f"[{c}]{p.pnl:+.2f}[/{c}]", f"[{c}]{p.pnl_pct:+.1f}%[/{c}]")
+        console.print(t)
+    else: console.print("[dim]No positions (all holds).[/dim]")
+    if orders:
+        t2 = Table(title="Recent Orders")
+        t2.add_column("ID"); t2.add_column("Symbol"); t2.add_column("Side"); t2.add_column("Qty"); t2.add_column("Status")
+        for o in orders: t2.add_row(o.id[:8], o.symbol, o.side, str(o.qty), o.status)
+        console.print(t2)
 
 @app.command()
 def mcp_tools():
