@@ -10,8 +10,8 @@ try:
     from alpaca.trading.client import TradingClient
     from alpaca.trading.requests import MarketOrderRequest, GetOrdersRequest
     from alpaca.trading.enums import OrderSide, TimeInForce, QueryOrderStatus
-    from alpaca.data.historical import StockHistoricalDataClient
-    from alpaca.data.requests import StockBarsRequest
+    from alpaca.data.historical import StockHistoricalDataClient, CryptoHistoricalDataClient
+    from alpaca.data.requests import StockBarsRequest, CryptoBarsRequest
     from alpaca.data.timeframe import TimeFrame
     HAS_ALPACA = True
 except ImportError:
@@ -55,12 +55,14 @@ class AlpacaClient:
             try:
                 self.trading = TradingClient(self.api_key, self.secret, paper=paper)
                 self.data_client = StockHistoricalDataClient(self.api_key, self.secret)
+                try: self.crypto_client = CryptoHistoricalDataClient(self.api_key, self.secret)
+                except: self.crypto_client = None
                 self.live = True
             except Exception:
                 self.live = False
-                self.trading = None; self.data_client = None
+                self.trading = None; self.data_client = None; self.crypto_client = None
         else:
-            self.live = False; self.trading = None; self.data_client = None
+            self.live = False; self.trading = None; self.data_client = None; self.crypto_client = None
 
     # --- Account ---
     def get_account(self) -> Account:
@@ -84,35 +86,51 @@ class AlpacaClient:
     # --- Market Data ---
     def get_bars(self, symbol: str, days: int = 60) -> pd.DataFrame:
         """Fetch daily bars via Alpaca or yfinance fallback."""
+        is_crypto = "/" in symbol
         if self.live and self.data_client:
             try:
-                req = StockBarsRequest(symbol_or_symbols=symbol, timeframe=TimeFrame.Day, start=datetime.now() - timedelta(days=days+5))
-                bars = self.data_client.get_stock_bars(req)
-                df = bars.df
-                if not df.empty:
-                    if isinstance(df.index, pd.MultiIndex): df = df.xs(symbol, level=0)
-                    df = df.reset_index()
-                    return df
+                if is_crypto and getattr(self, 'crypto_client', None):
+                    req = CryptoBarsRequest(symbol_or_symbols=symbol, timeframe=TimeFrame.Day, start=datetime.now() - timedelta(days=days+5))
+                    bars = self.crypto_client.get_crypto_bars(req)
+                    df = bars.df
+                    if not df.empty:
+                        if isinstance(df.index, pd.MultiIndex): df = df.xs(symbol, level=0)
+                        df = df.reset_index()
+                        # normalize crypto cols: timestamp/open/high/low/close/volume
+                        if "close" not in df.columns and "Close" in df.columns:
+                            df.rename(columns={"Timestamp":"timestamp","Open":"open","High":"high","Low":"low","Close":"close","Volume":"volume"}, inplace=True)
+                        return df
+                else:
+                    req = StockBarsRequest(symbol_or_symbols=symbol, timeframe=TimeFrame.Day, start=datetime.now() - timedelta(days=days+5))
+                    bars = self.data_client.get_stock_bars(req)
+                    df = bars.df
+                    if not df.empty:
+                        if isinstance(df.index, pd.MultiIndex): df = df.xs(symbol, level=0)
+                        df = df.reset_index()
+                        return df
             except Exception: pass
-        # yfinance fallback (free, no key)
-        try:
-            import yfinance as yf
-            df = yf.download(symbol, period=f"{days}d", interval="1d", progress=False, auto_adjust=True)
-            if isinstance(df.columns, pd.MultiIndex): df.columns = df.columns.get_level_values(0)
-            df = df.reset_index()
-            df.rename(columns={"Date":"timestamp","Open":"open","High":"high","Low":"low","Close":"close","Volume":"volume"}, inplace=True)
-            return df
-        except Exception as e:
-            # synthetic fallback
-            import numpy as np
-            np.random.seed(hash(symbol) % 2**32)
-            prices = 100 + np.cumsum(np.random.randn(days) * 1.5)
-            dates = pd.date_range(end=datetime.now(), periods=days, freq="D")
-            return pd.DataFrame({"timestamp": dates, "open": prices, "high": prices*1.02, "low": prices*0.98, "close": prices, "volume": np.random.randint(1e6, 5e6, days)})
+        # yfinance fallback (free, no key) — skip for crypto (yahoo brittle)
+        if not is_crypto:
+            try:
+                import yfinance as yf
+                df = yf.download(symbol, period=f"{days}d", interval="1d", progress=False, auto_adjust=True)
+                if isinstance(df.columns, pd.MultiIndex): df.columns = df.columns.get_level_values(0)
+                df = df.reset_index()
+                df.rename(columns={"Date":"timestamp","Open":"open","High":"high","Low":"low","Close":"close","Volume":"volume"}, inplace=True)
+                if not df.empty and "close" in df.columns: return df
+            except Exception: pass
+        # synthetic fallback
+        import numpy as np
+        np.random.seed(hash(symbol) % 2**32)
+        base = 50000 if is_crypto else 100
+        prices = base + np.cumsum(np.random.randn(days) * (base*0.02))
+        prices = np.maximum(prices, base*0.5)
+        dates = pd.date_range(end=datetime.now(), periods=days, freq="D")
+        return pd.DataFrame({"timestamp": dates, "open": prices, "high": prices*1.02, "low": prices*0.98, "close": prices, "volume": np.random.randint(1e6, 5e6, days)})
 
     def get_snapshot(self, symbol: str) -> dict:
         df = self.get_bars(symbol, days=5)
-        if df.empty: return {"symbol": symbol, "price": 100.0}
+        if df is None or df.empty: return {"symbol": symbol, "price": 50000.0 if "/" in symbol else 100.0}
         last = df.iloc[-1]
         return {"symbol": symbol, "price": float(last["close"]), "open": float(last["open"]), "high": float(last["high"]), "low": float(last["low"]), "volume": float(last.get("volume", 0))}
 

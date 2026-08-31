@@ -32,6 +32,8 @@ def atr(df: pd.DataFrame, period=14) -> pd.Series:
     return tr.rolling(period).mean()
 
 def compute_features(df: pd.DataFrame) -> dict:
+    if df is None or df.empty or "close" not in df.columns or len(df) < 2:
+        return {"price": 100.0, "sma20": 100.0, "sma50": 100.0, "rsi": 50.0, "macd_line": 0.0, "macd_signal": 0.0, "macd_hist": 0.0, "bb_upper": 105.0, "bb_lower": 95.0, "vol_avg20": 1e6, "vol_last": 1e6, "atr": 1.0, "ret_5d": 0.0, "ret_20d": 0.0}
     c = df["close"]
     r = rsi(c).iloc[-1] if len(c) >= 15 else 50
     m_line, m_sig, m_hist = macd(c)
